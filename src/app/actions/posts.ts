@@ -14,6 +14,7 @@ import {
   findUniqueSlug,
   parseInput,
 } from "@/lib/actions/shared";
+import { filterStoragePathsUnder, isStoragePathUnder } from "@/lib/assets";
 import { requireAdmin, requireUser } from "@/lib/auth/session";
 import {
   CONTENT_LOCALES,
@@ -176,6 +177,11 @@ export type PostReturnTo = "my" | "admin";
 // production (same reasoning as events.ts / users.ts, per PR #59).
 export type PostSaveResult = { ok: true } | { ok: false; error: string };
 
+// Storage folder a user's blog uploads live in (see PostForm).
+function postFolder(uid: string): string {
+  return `posts/${uid}/`;
+}
+
 function orphanPaths(
   prev: ProjectAsset | undefined,
   next: ProjectAsset | undefined,
@@ -211,6 +217,12 @@ export async function submitPost(
   const pr = await parseInput(PostInputSchema, input);
   if (!pr.ok) return pr;
   const parsed = pr.data;
+  if (
+    parsed.coverImage &&
+    !isStoragePathUnder(parsed.coverImage.path, postFolder(user.uid))
+  ) {
+    return { ok: false, error: await actionError("uploadInvalidPath") };
+  }
   const now = Timestamp.now();
   const slug = await findUniqueSlug("posts", parsed.title, { prefix: "post" });
 
@@ -271,7 +283,21 @@ export async function updateMyPost(
     return { ok: false, error: await actionError("postEditForbidden") };
   }
 
-  const orphans = orphanPaths(cur.coverImage, parsed.coverImage);
+  const assetPrefixes = [postFolder(cur.authorUid), postFolder(user.uid)];
+  if (
+    parsed.coverImage &&
+    parsed.coverImage.path !== cur.coverImage?.path &&
+    !assetPrefixes.some((prefix) =>
+      isStoragePathUnder(parsed.coverImage?.path, prefix),
+    )
+  ) {
+    return { ok: false, error: await actionError("uploadInvalidPath") };
+  }
+
+  const orphans = filterStoragePathsUnder(
+    orphanPaths(cur.coverImage, parsed.coverImage),
+    assetPrefixes,
+  );
 
   // Non-admin author edits land in the author's chosen intent (draft or
   // pending). Authoring intent → status:
@@ -362,7 +388,11 @@ export async function deletePost(postId: string): Promise<PostSaveResult> {
     }),
   );
   await batch.commit();
-  if (paths.length > 0) await deleteStoragePaths(paths);
+  const deletable = filterStoragePathsUnder(paths, [
+    postFolder(cur.authorUid),
+    postFolder(user.uid),
+  ]);
+  if (deletable.length > 0) await deleteStoragePaths(deletable);
 
   expirePostCache();
   revalidatePath("/blog");

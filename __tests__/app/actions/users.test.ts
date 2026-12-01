@@ -477,3 +477,15 @@ describe("removeMyAvatar", () => {
     expect(storageDeleteMock).toHaveBeenCalledWith("users/u1/old.png");
   });
 });
+
+describe("avatar cleanup stays inside the user's folder", () => {
+  it("removeMyAvatar does not delete a stored path outside users/{uid}/", async () => {
+    userDocGetMock.mockResolvedValueOnce({
+      exists: true,
+      data: () => ({ avatar: { path: "events/e1/cover.png", url: "o" } }),
+    });
+    await expect(removeMyAvatar()).resolves.toEqual({ ok: true });
+    expect(userDocUpdateMock).toHaveBeenCalledTimes(1);
+    expect(storageDeleteMock).not.toHaveBeenCalled();
+  });
+});

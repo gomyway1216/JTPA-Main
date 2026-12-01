@@ -1825,6 +1825,7 @@
     "saveRetry": "Could not save. Please try again later.",
     "avatarInvalidInput": "Could not save the icon (invalid input).",
     "avatarInvalidPath": "Could not save the icon (invalid path).",
+    "uploadInvalidPath": "Could not save (invalid uploaded file path).",
     "avatarConfigError": "Could not save the icon (system configuration error).",
     "avatarInvalidUrl": "Could not save the icon (invalid URL).",
     "avatarSaveRetry": "Could not save the icon. Please try again later.",

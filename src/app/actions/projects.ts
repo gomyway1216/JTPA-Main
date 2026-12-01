@@ -14,6 +14,7 @@ import {
   findUniqueSlug,
   parseInput,
 } from "@/lib/actions/shared";
+import { filterStoragePathsUnder, isStoragePathUnder } from "@/lib/assets";
 import { requireAdmin, requireUser } from "@/lib/auth/session";
 import {
   CONTENT_LOCALES,
@@ -222,6 +223,27 @@ function diffAssetPaths(
   return orphans;
 }
 
+// Storage folder a user's project uploads live in (see ProjectForm).
+function projectFolder(uid: string): string {
+  return `projects/${uid}/`;
+}
+
+// Every asset in the payload must live in one of `prefixes`, or already be
+// referenced by the stored doc (unchanged assets on an edit).
+function assetPathsAllowed(
+  thumbnail: ProjectAsset | undefined,
+  screenshots: ProjectAsset[],
+  prefixes: readonly string[],
+  existing: ReadonlySet<string> = new Set(),
+): boolean {
+  const assets = thumbnail ? [thumbnail, ...screenshots] : screenshots;
+  return assets.every(
+    (a) =>
+      existing.has(a.path) ||
+      prefixes.some((prefix) => isStoragePathUnder(a.path, prefix)),
+  );
+}
+
 export async function submitProject(
   input: ProjectFormInput,
 ): Promise<ProjectSaveResult> {
@@ -229,6 +251,13 @@ export async function submitProject(
   const pr = await parseProjectInput(input);
   if (!pr.ok) return pr;
   const parsed = pr.data;
+  if (
+    !assetPathsAllowed(parsed.thumbnail, parsed.screenshots, [
+      projectFolder(user.uid),
+    ])
+  ) {
+    return { ok: false, error: await actionError("uploadInvalidPath") };
+  }
   const now = Timestamp.now();
   const slug = await findUniqueSlug("projects", parsed.title);
 
@@ -284,15 +313,33 @@ export async function updateMyProject(
     return { ok: false, error: await actionError("projectEditForbidden") };
   }
 
+  const assetPrefixes = [projectFolder(cur.ownerUid), projectFolder(user.uid)];
+  const existingPaths = new Set<string>();
+  if (cur.thumbnail?.path) existingPaths.add(cur.thumbnail.path);
+  for (const s of cur.screenshots ?? []) if (s?.path) existingPaths.add(s.path);
+  if (
+    !assetPathsAllowed(
+      parsed.thumbnail,
+      parsed.screenshots,
+      assetPrefixes,
+      existingPaths,
+    )
+  ) {
+    return { ok: false, error: await actionError("uploadInvalidPath") };
+  }
+
   // Compute orphans now — they're whatever paths the previous version
   // referenced but the new payload doesn't — but defer the actual Storage
   // delete until AFTER the Firestore write succeeds. Otherwise a failed
   // update would leave a doc pointing at already-deleted Storage objects.
-  const orphans = diffAssetPaths(
-    cur.screenshots,
-    parsed.screenshots,
-    cur.thumbnail,
-    parsed.thumbnail,
+  const orphans = filterStoragePathsUnder(
+    diffAssetPaths(
+      cur.screenshots,
+      parsed.screenshots,
+      cur.thumbnail,
+      parsed.thumbnail,
+    ),
+    assetPrefixes,
   );
 
   // Owner edits flip back to pending for re-review. Admin edits preserve
@@ -354,7 +401,11 @@ export async function deleteMyProject(
   for (const s of cur.screenshots ?? []) paths.push(s.path);
 
   await ref.delete();
-  if (paths.length > 0) await deleteStoragePaths(paths);
+  const deletable = filterStoragePathsUnder(paths, [
+    projectFolder(cur.ownerUid),
+    projectFolder(user.uid),
+  ]);
+  if (deletable.length > 0) await deleteStoragePaths(deletable);
 
   expireProjectCache();
   revalidateLocalizedPath("/showcase");

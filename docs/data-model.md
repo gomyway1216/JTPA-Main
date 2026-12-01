@@ -60,7 +60,7 @@ Bootstrapped on first sign-in by `signInWithIdToken` (`src/app/actions/auth.ts`)
 | `eventAttendanceCount`           | number?        | Cumulative count of events where the user was marked attended. Updated by QR check-in and admin attendance toggles; admin can correct it on `/admin/users`. Missing = 0 on legacy docs. |
 | `createdAt`, `updatedAt`         | Timestamp      |                                                                                                                                                                                         |
 
-**Rules**: self-read, self-write (uid + email immutable) except `eventAttendanceCount`, which is server/admin-managed. Admins can read all.
+**Rules**: self-read, self-write (uid + email immutable) except the server-managed fields (`eventAttendanceCount` and its audit fields, `avatar`, `roleBadge`, `roleChangedAt`, `roleChangedBy`, `username`), which only Server Actions write. Admins can read all.
 The public profile loader (`getPublicProfile` in `src/lib/data/users.ts`)
 goes through Admin SDK and only returns the fields the user has flagged
 public plus the cumulative attendance count; it does **not** rely on rules.
@@ -125,7 +125,7 @@ One RSVP per user per event. Doc id = user uid.
 | `isGuest`                                   | boolean?                                        | Marker for attendee rows not backed by `users/{uid}`. Admins can create these for historical/offline attendees; current QR check-in sends logged-out visitors through Google login and returns them to the check-in URL. **Server-managed**, same as `attendedAt`. |
 | `createdAt`, `updatedAt`                    | Timestamp                                       |                                                                                                                                                                                                           |
 
-**Rules**: self-read, self-write — but `attendedAt` and `isGuest` are explicitly blocklisted from both create and update (rules use `!('attendedAt' in request.resource.data)` and `.diff(resource.data).affectedKeys().hasAny(['attendedAt', 'isGuest'])`). Only Admin SDK writes (from `selfCheckIn` / `setAttendance` Server Actions) can touch them. Admins can do everything.
+**Rules**: owner and admin read. Client writes are admin-only; members create, change and cancel RSVPs through the RSVP / check-in Server Actions (Admin SDK), which enforce capacity, the waitlist and the event counters, and are the only path that sets `attendedAt` / `isGuest`.
 
 **Transactional counters**: `submitRsvp` (`src/app/actions/rsvps.ts`) maintains `rsvpCount` / `presenterCount` / `waitlistCount` on the parent event doc inside the transaction. Check-in Server Actions maintain `events/{id}.attendanceCount` and `users/{uid}.eventAttendanceCount` the same way. Don't update the RSVP doc outside those paths or counters drift.
 
@@ -145,7 +145,7 @@ Optional uploaded slides/talks. **One presenter can have N entries** per event (
 
 Either `filePath`+`fileUrl` or `externalSlidesUrl` must be set (enforced in the Server Action), and both can co-exist (e.g. slides PDF + recording link).
 
-**Rules**: public read, presenter-or-admin write (gated on `presenterUid == auth.uid`).
+**Rules**: public read; client writes are admin-only. Presenters write through the presentation Server Actions, which require a confirmed presenter RSVP and an upload path inside `presentations/{eventId}/{uid}/`.
 
 ## `projects/{projectId}` (Showcase)
 

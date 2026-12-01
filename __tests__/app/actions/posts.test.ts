@@ -345,19 +345,19 @@ describe("updateMyPost — author intent → status", () => {
         authorUid: "u1",
         slug: "s",
         status: "draft",
-        coverImage: { path: "posts/p1/old.png", url: "https://x/old.png" },
+        coverImage: { path: "posts/u1/old.png", url: "https://x/old.png" },
       }),
     });
     await expect(
       updateMyPost("p1", {
         ...validInput,
-        coverImage: { path: "posts/p1/new.png", url: "https://x/new.png" },
+        coverImage: { path: "posts/u1/new.png", url: "https://x/new.png" },
       }),
     ).rejects.toThrow("__REDIRECT__");
-    expect(storageFileDeleteMock).toHaveBeenCalledWith("posts/p1/old.png");
+    expect(storageFileDeleteMock).toHaveBeenCalledWith("posts/u1/old.png");
     const [patch] = docUpdateMock.mock.calls[0] as [Record<string, unknown>];
     expect(patch.coverImage).toEqual({
-      path: "posts/p1/new.png",
+      path: "posts/u1/new.png",
       url: "https://x/new.png",
     });
   });
@@ -423,7 +423,7 @@ describe("deletePost", () => {
         title: "Hello",
         slug: "hello",
         status: "published",
-        coverImage: { path: "posts/p1/cover.png", url: "https://x/c.png" },
+        coverImage: { path: "posts/u1/cover.png", url: "https://x/c.png" },
       }),
     });
     await expect(deletePost("p1")).resolves.toEqual({ ok: true });
@@ -447,7 +447,7 @@ describe("deletePost", () => {
       }),
     );
     expect(batchCommitMock).toHaveBeenCalledTimes(1);
-    expect(storageFileDeleteMock).toHaveBeenCalledWith("posts/p1/cover.png");
+    expect(storageFileDeleteMock).toHaveBeenCalledWith("posts/u1/cover.png");
     // The now-gone detail route must not keep serving a cached 200.
     expect(revalidatePathMock).toHaveBeenCalledWith("/blog/hello");
   });
@@ -561,5 +561,36 @@ describe("publishPost / decidePost — admin moderation", () => {
     requireAdminMock.mockRejectedValueOnce(new Error("FORBIDDEN"));
     await expect(archivePost("p1")).rejects.toThrow("FORBIDDEN");
     expect(docUpdateMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("post cover image paths", () => {
+  it("submitPost rejects a cover image outside the author's upload folder", async () => {
+    await expectError(
+      submitPost({
+        ...validInput,
+        coverImage: { path: "projects/u2/x.png", url: "https://x/x.png" },
+      }),
+      "パスが不正",
+    );
+  });
+
+  it("updateMyPost does not delete a stored cover outside the author's folder", async () => {
+    docGetMock.mockResolvedValueOnce({
+      exists: true,
+      data: () => ({
+        authorUid: "u1",
+        slug: "s",
+        status: "draft",
+        coverImage: { path: "events/e1/cover.png", url: "https://x/c.png" },
+      }),
+    });
+    await expect(
+      updateMyPost("p1", {
+        ...validInput,
+        coverImage: { path: "posts/u1/new.png", url: "https://x/new.png" },
+      }),
+    ).rejects.toThrow("__REDIRECT__");
+    expect(storageFileDeleteMock).not.toHaveBeenCalled();
   });
 });

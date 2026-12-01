@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  filterStoragePathsUnder,
   isProjectAsset,
+  isStoragePathUnder,
   projectAssetPathSet,
   validProjectAssets,
 } from "@/lib/assets";
@@ -36,5 +38,32 @@ describe("asset helpers", () => {
         undefined,
       ]),
     ).toEqual(new Set(["events/a.png", "events/path-only.png"]));
+  });
+});
+
+describe("isStoragePathUnder", () => {
+  it("accepts paths strictly inside the prefix", () => {
+    expect(isStoragePathUnder("projects/u1/a.png", "projects/u1/")).toBe(true);
+    expect(isStoragePathUnder("projects/u1/sub/a.png", "projects/u1/")).toBe(true);
+  });
+
+  it("rejects other folders, traversal and malformed values", () => {
+    expect(isStoragePathUnder("projects/u2/a.png", "projects/u1/")).toBe(false);
+    expect(isStoragePathUnder("projects/u10/a.png", "projects/u1")).toBe(false);
+    expect(isStoragePathUnder("projects/u1/", "projects/u1/")).toBe(false);
+    expect(isStoragePathUnder("projects/u1/../u2/a.png", "projects/u1/")).toBe(false);
+    expect(isStoragePathUnder("projects/u1//a.png", "projects/u1/")).toBe(false);
+    expect(isStoragePathUnder("projects/u1/a\\b.png", "projects/u1/")).toBe(false);
+    expect(isStoragePathUnder(undefined, "projects/u1/")).toBe(false);
+    expect(isStoragePathUnder(42, "projects/u1/")).toBe(false);
+  });
+
+  it("filterStoragePathsUnder keeps only allowed paths", () => {
+    expect(
+      filterStoragePathsUnder(
+        ["posts/u1/a.png", "events/e/b.png", "posts/admin/c.png", null],
+        ["posts/u1/", "posts/admin/"],
+      ),
+    ).toEqual(["posts/u1/a.png", "posts/admin/c.png"]);
   });
 });

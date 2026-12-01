@@ -11,6 +11,7 @@ const rsvpGetMock = vi.fn();
 const presentationGetMock = vi.fn();
 const presentationSetMock = vi.fn();
 const revalidatePathMock = vi.fn();
+const storageDeleteMock = vi.fn();
 const newPresentationId = "new-pres-id";
 
 vi.mock("@/lib/auth/session", () => ({
@@ -58,7 +59,9 @@ vi.mock("@/lib/firebase/admin", () => {
         name === "events" ? { doc: () => eventDoc() } : null,
     }),
     adminStorage: () => ({
-      bucket: () => ({ file: () => ({ delete: vi.fn() }) }),
+      bucket: () => ({
+        file: (p: string) => ({ delete: () => storageDeleteMock(p) }),
+      }),
     }),
   };
 });
@@ -208,5 +211,75 @@ describe("updatePresentation", () => {
     });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toBe("発表資料が見つかりません");
+  });
+});
+
+describe("presentation upload paths", () => {
+  const confirmedPresenter = {
+    exists: true,
+    data: () => ({ role: "presenter", status: "confirmed" }),
+  };
+
+  it("createPresentation rejects a file outside the presenter's event folder", async () => {
+    rsvpGetMock.mockResolvedValue(confirmedPresenter);
+    const result = await createPresentation({
+      eventId: "e1",
+      eventSlug: "salon-1",
+      title: "My Talk",
+      filePath: "presentations/e1/someone-else/deck.pdf",
+      fileUrl: "https://storage/deck.pdf",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("パスが不正");
+    expect(presentationSetMock).not.toHaveBeenCalled();
+  });
+
+  it("updatePresentation never deletes a stored file outside the presenter's folder", async () => {
+    presentationGetMock.mockResolvedValue({
+      exists: true,
+      data: () => ({
+        presenterUid: "u1",
+        presenterName: "Taro",
+        eventId: "e1",
+        title: "Old",
+        filePath: "events/e1/cover.png",
+        fileUrl: "https://storage/x",
+        createdAt: { _seconds: 1, _nanoseconds: 0 },
+      }),
+    });
+    const result = await updatePresentation({
+      presentationId: "p1",
+      eventId: "e1",
+      eventSlug: "salon-1",
+      title: "New",
+      externalSlidesUrl: "https://docs.google.com/presentation/d/y",
+    });
+    expect(result.ok).toBe(true);
+    expect(storageDeleteMock).not.toHaveBeenCalled();
+  });
+
+  it("updatePresentation still sweeps the presenter's own replaced file", async () => {
+    presentationGetMock.mockResolvedValue({
+      exists: true,
+      data: () => ({
+        presenterUid: "u1",
+        presenterName: "Taro",
+        eventId: "e1",
+        title: "Old",
+        filePath: "presentations/e1/u1/old.pdf",
+        fileUrl: "https://storage/old.pdf",
+        createdAt: { _seconds: 1, _nanoseconds: 0 },
+      }),
+    });
+    const result = await updatePresentation({
+      presentationId: "p1",
+      eventId: "e1",
+      eventSlug: "salon-1",
+      title: "New",
+      filePath: "presentations/e1/u1/new.pdf",
+      fileUrl: "https://storage/new.pdf",
+    });
+    expect(result.ok).toBe(true);
+    expect(storageDeleteMock).toHaveBeenCalledWith("presentations/e1/u1/old.pdf");
   });
 });

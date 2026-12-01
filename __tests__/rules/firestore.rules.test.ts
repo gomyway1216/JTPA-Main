@@ -138,6 +138,30 @@ describe("users", () => {
     );
   });
 
+  it("owner cannot set server-managed profile fields", async () => {
+    const serverManaged: Record<string, unknown> = {
+      avatar: { path: `users/${BOB}/a.png`, url: "https://example.com/a.png" },
+      roleBadge: "admin",
+      roleChangedAt: new Date(),
+      roleChangedBy: { uid: ALICE },
+      username: "taken-handle",
+    };
+    for (const [field, value] of Object.entries(serverManaged)) {
+      await assertFails(
+        setDoc(doc(alice(), `users/${ALICE}`), { ...profile, [field]: value }),
+      );
+    }
+    await seed({ [`users/${ALICE}`]: profile });
+    for (const [field, value] of Object.entries(serverManaged)) {
+      await assertFails(
+        updateDoc(doc(alice(), `users/${ALICE}`), { [field]: value }),
+      );
+    }
+    await assertSucceeds(
+      updateDoc(doc(alice(), `users/${ALICE}`), { bio: "hello" }),
+    );
+  });
+
   it("only admin can delete a profile", async () => {
     await seed({ [`users/${ALICE}`]: profile });
     await assertFails(deleteDoc(doc(alice(), `users/${ALICE}`)));
@@ -248,25 +272,11 @@ describe("events/{id}/rsvps", () => {
     await assertFails(getDoc(doc(bob(), `events/evt1/rsvps/${ALICE}`)));
   });
 
-  it("owner create cannot set server-managed fields or use another uid", async () => {
-    await assertSucceeds(
+  it("owner cannot write their RSVP directly; admin can", async () => {
+    await assertFails(
       setDoc(doc(alice(), `events/evt1/rsvps/${ALICE}`), {
         uid: ALICE,
         status: "confirmed",
-      }),
-    );
-    await assertFails(
-      setDoc(doc(alice(), `events/evt2/rsvps/${ALICE}`), {
-        uid: ALICE,
-        status: "confirmed",
-        attendedAt: new Date(),
-      }),
-    );
-    await assertFails(
-      setDoc(doc(alice(), `events/evt2/rsvps/${ALICE}`), {
-        uid: ALICE,
-        status: "confirmed",
-        isGuest: false,
       }),
     );
     await assertFails(
@@ -275,15 +285,21 @@ describe("events/{id}/rsvps", () => {
         status: "confirmed",
       }),
     );
-  });
-
-  it("owner cannot spoof attendance via update; admin check-in can", async () => {
     await seed({
-      [`events/evt1/rsvps/${ALICE}`]: { uid: ALICE, status: "confirmed" },
+      [`events/evt1/rsvps/${ALICE}`]: {
+        uid: ALICE,
+        status: "waitlist",
+        role: "attendee",
+      },
     });
-    await assertSucceeds(
+    await assertFails(
       updateDoc(doc(alice(), `events/evt1/rsvps/${ALICE}`), {
-        status: "cancelled",
+        status: "confirmed",
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(alice(), `events/evt1/rsvps/${ALICE}`), {
+        role: "presenter",
       }),
     );
     await assertFails(
@@ -291,6 +307,7 @@ describe("events/{id}/rsvps", () => {
         attendedAt: new Date(),
       }),
     );
+    await assertFails(deleteDoc(doc(alice(), `events/evt1/rsvps/${ALICE}`)));
     await assertSucceeds(
       updateDoc(doc(admin(), `events/evt1/rsvps/${ALICE}`), {
         attendedAt: new Date(),
@@ -301,31 +318,24 @@ describe("events/{id}/rsvps", () => {
 });
 
 describe("events/{id}/presentations", () => {
-  it("signed-in user can create a presentation only as themselves", async () => {
-    await assertSucceeds(
+  it("presentations are public-read and only admin can write directly", async () => {
+    await assertFails(
       setDoc(doc(alice(), "events/evt1/presentations/p1"), {
         presenterUid: ALICE,
         title: "My talk",
       }),
     );
-    await assertFails(
-      setDoc(doc(alice(), "events/evt1/presentations/p2"), {
-        presenterUid: BOB,
-        title: "Spoofed talk",
-      }),
-    );
-  });
-
-  it("only the presenter or admin can update", async () => {
     await seed({
       "events/evt1/presentations/p1": { presenterUid: ALICE, title: "Talk" },
     });
-    await assertSucceeds(
+    await assertSucceeds(getDoc(doc(anon(), "events/evt1/presentations/p1")));
+    await assertFails(
       updateDoc(doc(alice(), "events/evt1/presentations/p1"), { title: "v2" }),
     );
     await assertFails(
       updateDoc(doc(bob(), "events/evt1/presentations/p1"), { title: "hax" }),
     );
+    await assertFails(deleteDoc(doc(alice(), "events/evt1/presentations/p1")));
     await assertSucceeds(
       updateDoc(doc(admin(), "events/evt1/presentations/p1"), { title: "v3" }),
     );

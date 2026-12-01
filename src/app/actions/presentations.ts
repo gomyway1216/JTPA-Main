@@ -4,6 +4,7 @@ import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { revalidatePath } from "next/cache";
 import * as z from "zod";
 
+import { isStoragePathUnder } from "@/lib/assets";
 import { plainify } from "@/lib/data/serialize";
 import { requireUser } from "@/lib/auth/session";
 import { adminDb, adminStorage } from "@/lib/firebase/admin";
@@ -110,6 +111,12 @@ async function ensurePresenter(
   return { ok: true };
 }
 
+// Storage folder a presenter's uploads for one event live in (see
+// PresentationSection). Paths outside it are never accepted or deleted.
+function presentationFolder(eventId: string, uid: string): string {
+  return `presentations/${eventId}/${uid}/`;
+}
+
 async function deleteStorageFile(path: string): Promise<void> {
   try {
     await adminStorage().bucket().file(path).delete();
@@ -128,6 +135,15 @@ export async function createPresentation(
   if (!parsed.ok) return parsed;
   const presenter = await ensurePresenter(parsed.data.eventId, user.uid);
   if (!presenter.ok) return presenter;
+  if (
+    parsed.data.filePath &&
+    !isStoragePathUnder(
+      parsed.data.filePath,
+      presentationFolder(parsed.data.eventId, user.uid),
+    )
+  ) {
+    return { ok: false, error: await actionError("uploadInvalidPath") };
+  }
 
   const now = Timestamp.now();
   const ref = adminDb()
@@ -176,10 +192,23 @@ export async function updatePresentation(
     return { ok: false, error: await actionError("presentationForbidden") };
   }
 
+  const folder = presentationFolder(parsed.data.eventId, user.uid);
+  if (
+    parsed.data.filePath &&
+    parsed.data.filePath !== prev.filePath &&
+    !isStoragePathUnder(parsed.data.filePath, folder)
+  ) {
+    return { ok: false, error: await actionError("uploadInvalidPath") };
+  }
+
   // If the caller replaced an uploaded file (different filePath, or
   // switched to URL-only), drop the previous Storage object so we don't
   // leak bytes.
-  if (prev.filePath && prev.filePath !== parsed.data.filePath) {
+  if (
+    prev.filePath &&
+    prev.filePath !== parsed.data.filePath &&
+    isStoragePathUnder(prev.filePath, folder)
+  ) {
     await deleteStorageFile(prev.filePath);
   }
 
@@ -228,7 +257,13 @@ export async function deletePresentation(args: {
   const data = snap.data() as PresentationDoc;
   if (data.presenterUid !== user.uid) throw new Error("FORBIDDEN");
 
-  if (data.filePath) {
+  if (
+    data.filePath &&
+    isStoragePathUnder(
+      data.filePath,
+      presentationFolder(args.eventId, user.uid),
+    )
+  ) {
     await deleteStorageFile(data.filePath);
   }
   await ref.delete();
