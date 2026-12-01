@@ -170,7 +170,7 @@ The script is idempotent. Existing locale selections are preserved; missing, emp
 
 The check-in flow lets attendees mark themselves "attended" by scanning a QR code at the door — no admin desk work required for the common case, with a manual fallback for edge cases.
 
-1. **Generate the token** (once per event): open `/admin/events/[id]/checkin` → click **トークンを生成** (or **トークンを再生成** if rotating after a leak). This writes a 16-char alphanumeric `checkInToken` onto the event doc. The page renders a QR code embedding `https://<site>/events/<slug>/checkin?t=<token>`.
+1. **Generate the token** (once per event): open `/admin/events/[id]/checkin` → click **トークンを生成** (or **トークンを再生成** if rotating after a leak). This writes a 16-char alphanumeric token to `events/{id}/private/checkIn` (not readable by clients). The page renders a QR code embedding `https://<site>/events/<slug>/checkin?t=<token>`.
 2. **Print or display** the QR. Same page → **QRを印刷** prints a kiosk-friendly poster; **スクリーン表示** expands the QR poster for an iPad / TV at the door.
 3. **At the event** attendees scan and land on `/events/[slug]/checkin?t=<token>`:
    - **Already signed in (pre-registered RSVP)**: `selfCheckIn` records `attendedAt: now` on their RSVP doc. Idempotent — second scan does nothing.

@@ -6,6 +6,7 @@ import { CheckInClient } from "@/app/[locale]/events/[slug]/checkin/CheckInClien
 import { loginHref } from "@/i18n/paths";
 import { getSessionUser } from "@/lib/auth/session";
 import { checkInWindowState } from "@/lib/check-in";
+import { getCheckInToken } from "@/lib/data/check-in-token";
 import { getEventBySlug } from "@/lib/data/events";
 import { getMyRsvp } from "@/lib/data/rsvps";
 import { eventTimeZone } from "@/lib/time-zones";
@@ -36,7 +37,8 @@ export default async function CheckInPage({
   // QR shows a clear message rather than letting the user fill out a form
   // that will fail). The server actions re-validate before writing — this
   // page is read-only and clients can't bypass the action gate.
-  if (!event.checkInToken || !token || event.checkInToken !== token) {
+  const expectedToken = await getCheckInToken(event);
+  if (!expectedToken || !token || expectedToken !== token) {
     return (
       <ErrorShell title={t("invalidTitle")} eventsLabel={t("events")}>
         {t("invalidDescription")}

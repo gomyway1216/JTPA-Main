@@ -294,9 +294,10 @@ export async function updateMyPost(
     return { ok: false, error: await actionError("uploadInvalidPath") };
   }
 
+  // Cleanup is limited to the author's folder (see updateMyProject).
   const orphans = filterStoragePathsUnder(
     orphanPaths(cur.coverImage, parsed.coverImage),
-    assetPrefixes,
+    [postFolder(cur.authorUid)],
   );
 
   // Non-admin author edits land in the author's chosen intent (draft or
@@ -390,7 +391,6 @@ export async function deletePost(postId: string): Promise<PostSaveResult> {
   await batch.commit();
   const deletable = filterStoragePathsUnder(paths, [
     postFolder(cur.authorUid),
-    postFolder(user.uid),
   ]);
   if (deletable.length > 0) await deleteStoragePaths(deletable);
 

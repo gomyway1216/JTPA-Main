@@ -12,6 +12,7 @@ import {
   buildCheckInUrl,
   checkInWindowSettings,
 } from "@/lib/check-in";
+import { getCheckInToken } from "@/lib/data/check-in-token";
 import { getEventById } from "@/lib/data/events";
 import { redirectToLocalizedPath } from "@/lib/i18n/redirects";
 import { eventTimeZone } from "@/lib/time-zones";
@@ -49,9 +50,10 @@ export default async function AdminCheckInPage({
     forwardedProto: headerStore.get("x-forwarded-proto"),
     host: headerStore.get("host"),
   });
+  const checkInToken = await getCheckInToken(event);
   const checkInUrl =
-    baseUrl && event.checkInToken
-      ? buildCheckInUrl(baseUrl, event.slug, event.checkInToken)
+    baseUrl && checkInToken
+      ? buildCheckInUrl(baseUrl, event.slug, checkInToken)
       : null;
   const qrSvg = checkInUrl
     ? await QRCode.toString(checkInUrl, {
@@ -81,7 +83,7 @@ export default async function AdminCheckInPage({
         id="check-in-poster"
         className="rounded-lg border border-zinc-200 bg-white p-6 text-zinc-950 dark:border-zinc-800 print:flex print:min-h-screen print:items-center print:justify-center print:rounded-none print:border-0 print:p-8"
       >
-        {!event.checkInToken ? (
+        {!checkInToken ? (
           <p className="text-center text-sm text-zinc-500">
             {t("noToken")}
           </p>
@@ -112,7 +114,7 @@ export default async function AdminCheckInPage({
               {checkInUrl}
             </p>
             <p className="text-xs text-zinc-500">
-              {t("token")} <code className="font-mono">{event.checkInToken}</code>
+              {t("token")} <code className="font-mono">{checkInToken}</code>
             </p>
           </div>
         ) : null}
@@ -123,7 +125,7 @@ export default async function AdminCheckInPage({
       ) : null}
 
       <div className="print:hidden">
-        <TokenControls eventId={event.id} hasToken={!!event.checkInToken} />
+        <TokenControls eventId={event.id} hasToken={!!checkInToken} />
       </div>
 
       <p className="text-xs text-zinc-500 print:hidden">

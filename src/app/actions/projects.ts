@@ -339,7 +339,10 @@ export async function updateMyProject(
       cur.thumbnail,
       parsed.thumbnail,
     ),
-    assetPrefixes,
+    // Cleanup is limited to the owner's folder; acceptance above also
+    // allows the acting admin's folder, but nothing ties an object there
+    // to this record, so it is never deleted on its behalf.
+    [projectFolder(cur.ownerUid)],
   );
 
   // Owner edits flip back to pending for re-review. Admin edits preserve
@@ -403,7 +406,6 @@ export async function deleteMyProject(
   await ref.delete();
   const deletable = filterStoragePathsUnder(paths, [
     projectFolder(cur.ownerUid),
-    projectFolder(user.uid),
   ]);
   if (deletable.length > 0) await deleteStoragePaths(deletable);
 

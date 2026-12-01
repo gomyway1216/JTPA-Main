@@ -252,6 +252,18 @@ describe("events", () => {
     await assertSucceeds(getDoc(doc(admin(), "events/draft")));
   });
 
+  it("the private check-in token doc is not client-readable", async () => {
+    await seed({
+      "events/pub": { title: "Meetup", status: "published" },
+      "events/pub/private/checkIn": { token: "secret" },
+    });
+    await assertFails(getDoc(doc(anon(), "events/pub/private/checkIn")));
+    await assertFails(getDoc(doc(alice(), "events/pub/private/checkIn")));
+    await assertFails(
+      setDoc(doc(alice(), "events/pub/private/checkIn"), { token: "x" }),
+    );
+  });
+
   it("only admin can create events", async () => {
     await assertFails(
       setDoc(doc(alice(), "events/new"), { title: "Rogue", status: "published" }),

@@ -8,6 +8,10 @@ import { routing } from "@/i18n/routing";
 import { requireAdmin, requireUser } from "@/lib/auth/session";
 import { checkInWindowState, generateCheckInTokenString } from "@/lib/check-in";
 import { EVENTS_TAG } from "@/lib/data/cache-tags";
+import {
+  checkInTokenRef,
+  resolveCheckInToken,
+} from "@/lib/data/check-in-token";
 import { plainify } from "@/lib/data/serialize";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
 import type { EventDoc, RsvpDoc } from "@/lib/types";
@@ -43,9 +47,12 @@ export async function generateCheckInToken(eventId: string): Promise<string> {
   const snap = await ref.get();
   if (!snap.exists) throw new CheckInActionError("EVENT_NOT_FOUND");
   const token = generateCheckInTokenString();
+  const now = Timestamp.now();
+  await checkInTokenRef(eventId).set({ token, updatedAt: now });
+  // Clear any legacy copy on the (publicly readable) event doc.
   await ref.update({
-    checkInToken: token,
-    updatedAt: Timestamp.now(),
+    checkInToken: FieldValue.delete(),
+    updatedAt: now,
   });
   revalidatePath(`/admin/events/${eventId}/checkin`);
   return token;
@@ -65,11 +72,14 @@ async function loadValidatedEvent(
   const snap = tx ? await tx.get(ref) : await ref.get();
   if (!snap.exists) throw new CheckInActionError("EVENT_NOT_FOUND");
   const data = snap.data() as EventDoc;
+  const tokenRef = checkInTokenRef(eventId);
+  const tokenSnap = tx ? await tx.get(tokenRef) : await tokenRef.get();
+  const expectedToken = resolveCheckInToken(tokenSnap, data.checkInToken);
   if (data.status === "cancelled") {
     throw new CheckInActionError("EVENT_CANCELLED");
   }
-  if (!data.checkInToken) throw new CheckInActionError("TOKEN_NOT_SET");
-  if (data.checkInToken !== token) {
+  if (!expectedToken) throw new CheckInActionError("TOKEN_NOT_SET");
+  if (expectedToken !== token) {
     throw new CheckInActionError("INVALID_TOKEN");
   }
   const window = checkInWindowState(data);
