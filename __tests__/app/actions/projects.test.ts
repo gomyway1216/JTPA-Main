@@ -341,25 +341,25 @@ describe("updateMyProject — authorization + state machine", () => {
         ownerUid: "u1",
         slug: "s",
         status: "pending",
-        thumbnail: { path: "proj/t-old.png", url: "u" },
+        thumbnail: { path: "projects/u1/t-old.png", url: "u" },
         screenshots: [
-          { path: "proj/s1.png", url: "u" },
-          { path: "proj/s2.png", url: "u" },
+          { path: "projects/u1/s1.png", url: "u" },
+          { path: "projects/u1/s2.png", url: "u" },
         ],
       }),
     });
     await expect(
       updateMyProject("p1", {
         ...validInput,
-        thumbnail: { path: "proj/t-new.png", url: "https://x/t-new.png" },
-        screenshots: [{ path: "proj/s1.png", url: "https://x/s1.png" }],
+        thumbnail: { path: "projects/u1/t-new.png", url: "https://x/t-new.png" },
+        screenshots: [{ path: "projects/u1/s1.png", url: "https://x/s1.png" }],
       }),
     ).rejects.toThrow("__REDIRECT__");
     const deleted = storageFileDeleteMock.mock.calls.map((c) => c[0]);
-    expect(deleted).toContain("proj/s2.png");
-    expect(deleted).toContain("proj/t-old.png");
-    expect(deleted).not.toContain("proj/s1.png");
-    expect(deleted).not.toContain("proj/t-new.png");
+    expect(deleted).toContain("projects/u1/s2.png");
+    expect(deleted).toContain("projects/u1/t-old.png");
+    expect(deleted).not.toContain("projects/u1/s1.png");
+    expect(deleted).not.toContain("projects/u1/t-new.png");
   });
 });
 
@@ -386,15 +386,15 @@ describe("deleteMyProject", () => {
         ownerUid: "u1",
         slug: "s",
         status: "approved",
-        thumbnail: { path: "proj/t.png", url: "u" },
-        screenshots: [{ path: "proj/s1.png", url: "u" }],
+        thumbnail: { path: "projects/u1/t.png", url: "u" },
+        screenshots: [{ path: "projects/u1/s1.png", url: "u" }],
       }),
     });
     await expect(deleteMyProject("p1")).resolves.toEqual({ ok: true });
     expect(docDeleteMock).toHaveBeenCalledTimes(1);
     const deleted = storageFileDeleteMock.mock.calls.map((c) => c[0]);
     expect(deleted).toEqual(
-      expect.arrayContaining(["proj/t.png", "proj/s1.png"]),
+      expect.arrayContaining(["projects/u1/t.png", "projects/u1/s1.png"]),
     );
   });
 });
@@ -473,5 +473,54 @@ describe("setProjectVisibility / decideProject — admin moderation", () => {
         moderationNote: "screenshots missing",
       }),
     );
+  });
+});
+
+describe("project asset paths", () => {
+  it("submitProject rejects assets outside the caller's upload folder", async () => {
+    await expectError(
+      submitProject({
+        ...validInput,
+        thumbnail: { path: "events/e1/cover.png", url: "https://x/c.png" },
+      }),
+      "パスが不正",
+    );
+    expect(addMock).not.toHaveBeenCalled();
+  });
+
+  it("updateMyProject rejects a new asset outside the owner's folder", async () => {
+    docGetMock.mockResolvedValueOnce({
+      exists: true,
+      data: () => ({ ownerUid: "u1", slug: "s", status: "pending" }),
+    });
+    await expectError(
+      updateMyProject("p1", {
+        ...validInput,
+        screenshots: [
+          { path: "projects/someone-else/s.png", url: "https://x/s.png" },
+        ],
+      }),
+      "パスが不正",
+    );
+    expect(docUpdateMock).not.toHaveBeenCalled();
+  });
+
+  it("never deletes stored paths outside the owner's folder", async () => {
+    docGetMock.mockResolvedValueOnce({
+      exists: true,
+      data: () => ({
+        ownerUid: "u1",
+        slug: "s",
+        status: "pending",
+        thumbnail: { path: "events/e1/cover.png", url: "u" },
+        screenshots: [
+          { path: "projects/u1/../other/s.png", url: "u" },
+          { path: "projects/u1/s1.png", url: "u" },
+        ],
+      }),
+    });
+    await expect(deleteMyProject("p1")).resolves.toEqual({ ok: true });
+    const deleted = storageFileDeleteMock.mock.calls.map((c) => c[0]);
+    expect(deleted).toEqual(["projects/u1/s1.png"]);
   });
 });

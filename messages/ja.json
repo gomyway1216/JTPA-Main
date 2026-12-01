@@ -1822,6 +1822,7 @@
     "saveRetry": "保存に失敗しました。時間を置いて再試行してください。",
     "avatarInvalidInput": "アイコンの保存に失敗しました（不正な入力）",
     "avatarInvalidPath": "アイコンの保存に失敗しました（不正なパス）",
+    "uploadInvalidPath": "保存に失敗しました（アップロードファイルのパスが不正です）",
     "avatarConfigError": "アイコンの保存に失敗しました（システム設定エラー）",
     "avatarInvalidUrl": "アイコンの保存に失敗しました（不正なURL）",
     "avatarSaveRetry": "アイコンの保存に失敗しました。時間を置いて再試行してください。",

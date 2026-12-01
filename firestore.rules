@@ -50,26 +50,36 @@ service cloud.firestore {
 
     // ----- users -----
     // Profile docs. Owner can read/write own, admin can read all.
+    // Fields written only by Server Actions (attendance counter, role
+    // badge mirror, avatar asset, reserved username) can't be set or
+    // changed by a direct client write.
+    function serverManagedUserKeys() {
+      return [
+        'eventAttendanceCount',
+        'eventAttendanceCountEditedAt',
+        'eventAttendanceCountEditedBy',
+        'avatar',
+        'roleBadge',
+        'roleChangedAt',
+        'roleChangedBy',
+        'username',
+      ];
+    }
+
     match /users/{uid} {
       allow read: if isSelf(uid) || isAdmin();
       allow create: if isSelf(uid)
         && request.resource.data.uid == uid
         && request.resource.data.email == request.auth.token.email
-        && !request.resource.data.keys().hasAny([
-          'eventAttendanceCountEditedAt',
-          'eventAttendanceCountEditedBy',
-        ])
+        && !request.resource.data.keys().hasAny(
+             serverManagedUserKeys().removeAll(['eventAttendanceCount']))
         && (!('eventAttendanceCount' in request.resource.data)
             || request.resource.data.eventAttendanceCount == 0);
       allow update: if isSelf(uid)
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.email == resource.data.email
         && !request.resource.data.diff(resource.data).affectedKeys()
-             .hasAny([
-               'eventAttendanceCount',
-               'eventAttendanceCountEditedAt',
-               'eventAttendanceCountEditedBy',
-             ]);
+             .hasAny(serverManagedUserKeys());
       allow delete: if isAdmin();
     }
 
@@ -86,36 +96,22 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
 
       // ----- rsvps subcollection -----
-      // User can manage own RSVP doc. Admin can read/write all.
-      // `attendedAt` and `isGuest` are server-managed (check-in Server
-      // Actions via Admin SDK) — clients cannot set them directly even
-      // on their own doc, so a malicious user can't spoof attendance.
+      // Owner and admin can read. All RSVP mutations go through the RSVP /
+      // check-in Server Actions (Admin SDK), which enforce capacity, the
+      // waitlist and the denormalized counters on the event doc — so
+      // direct client writes are limited to admins.
       match /rsvps/{uid} {
         allow read: if isSelf(uid) || isAdmin();
-        allow create: if isSelf(uid)
-          && request.resource.data.uid == uid
-          && !('attendedAt' in request.resource.data)
-          && !('isGuest' in request.resource.data);
-        allow update: if (isSelf(uid)
-          && request.resource.data.uid == resource.data.uid
-          && !request.resource.data.diff(resource.data).affectedKeys()
-               .hasAny(['attendedAt', 'isGuest']))
-          || isAdmin();
-        allow delete: if isSelf(uid) || isAdmin();
+        allow create, update, delete: if isAdmin();
       }
 
       // ----- presentations subcollection -----
-      // Public can read for published events. Presenter or admin can write.
+      // Public read. Presenter writes go through the presentation Server
+      // Actions (Admin SDK), which check the confirmed-presenter RSVP and
+      // the upload path, so direct client writes are limited to admins.
       match /presentations/{presentationId} {
         allow read: if true;
-        allow create: if isSignedIn()
-          && request.resource.data.presenterUid == request.auth.uid;
-        allow update: if (isSignedIn()
-          && resource.data.presenterUid == request.auth.uid)
-          || isAdmin();
-        allow delete: if (isSignedIn()
-          && resource.data.presenterUid == request.auth.uid)
-          || isAdmin();
+        allow create, update, delete: if isAdmin();
       }
     }
 

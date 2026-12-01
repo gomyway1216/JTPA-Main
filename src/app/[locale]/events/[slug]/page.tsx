@@ -395,7 +395,7 @@ export default async function EventDetailPage({
       ) : user ? (
         <EventInteractionSections
           key={event.id}
-          event={event}
+          event={withoutCheckInToken(event)}
           initialRsvp={myRsvp}
           user={user}
           profileAffiliation={profile?.affiliation ?? ""}
@@ -429,4 +429,12 @@ export default async function EventDetailPage({
       )}
     </div>
   );
+}
+
+// The check-in token is only meant to reach attendees via the venue QR
+// code, so keep it out of the props serialized to the client.
+function withoutCheckInToken(event: EventDoc): EventDoc {
+  const clientEvent = { ...event };
+  delete clientEvent.checkInToken;
+  return clientEvent;
 }

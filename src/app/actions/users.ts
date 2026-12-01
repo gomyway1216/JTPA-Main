@@ -311,7 +311,7 @@ export async function deleteManagedUser(
     return profile.avatar?.path ?? null;
   });
 
-  if (avatarPath) {
+  if (avatarPath && isOwnedAvatarPath(uid, avatarPath)) {
     await adminStorage()
       .bucket()
       .file(avatarPath)
@@ -644,7 +644,11 @@ export async function updateMyAvatar(
     // Delete the old object only after the field is repointed, and only
     // when the path actually changed (re-uploading the same path would
     // otherwise delete the object we just wrote).
-    if (prev?.path && prev.path !== path) {
+    if (
+      prev?.path &&
+      prev.path !== path &&
+      isOwnedAvatarPath(user.uid, prev.path)
+    ) {
       await deleteAvatarObject(prev.path);
     }
   } catch (err) {
@@ -677,7 +681,7 @@ export async function removeMyAvatar(): Promise<UpdateAvatarResult> {
       updatedAt: FieldValue.serverTimestamp(),
     });
 
-    if (prev?.path) {
+    if (prev?.path && isOwnedAvatarPath(user.uid, prev.path)) {
       await deleteAvatarObject(prev.path);
     }
   } catch (err) {

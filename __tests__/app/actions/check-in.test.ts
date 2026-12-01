@@ -26,12 +26,27 @@ const runTransactionMock = vi.fn(
 );
 
 const rsvpRef: { __kind: "rsvp"; __id?: string } = { __kind: "rsvp" };
+const privateSetMock = vi.fn();
+const privateGetMock = vi.fn();
+const privateRef = {
+  __kind: "checkInPrivate",
+  get: () => privateGetMock(),
+  set: (...args: unknown[]) => privateSetMock(...args),
+};
 const userRef = { __kind: "user" };
 const eventRef = {
   __kind: "event",
   get: () => eventGetMock(),
   update: (...args: unknown[]) => eventUpdateMock(...args),
   collection: (name: string) => {
+    if (name === "private") {
+      return {
+        doc: (id?: string) => {
+          if (id !== "checkIn") throw new Error(`unexpected private doc: ${id}`);
+          return privateRef;
+        },
+      };
+    }
     if (name !== "rsvps") throw new Error(`unexpected subcollection: ${name}`);
     return {
       doc: (id?: string) => {
@@ -44,6 +59,7 @@ const eventRef = {
 
 let eventSnap: { exists: boolean; data: () => unknown };
 let rsvpSnap: { exists: boolean; data: () => unknown };
+let privateSnap: { exists: boolean; get: (field: string) => unknown };
 let userSnap: { exists: boolean; get: (field: string) => unknown };
 
 vi.mock("@/lib/auth/session", () => ({
@@ -173,12 +189,17 @@ beforeEach(() => {
           return rsvpSnap;
         case "user":
           return userSnap;
+        case "checkInPrivate":
+          return privateSnap;
         default:
           throw new Error("test bug: unexpected tx.get target");
       }
     });
   eventSnap = snap(eventData());
   rsvpSnap = snap(null);
+  privateSnap = { exists: false, get: () => undefined };
+  privateSetMock.mockReset().mockResolvedValue(undefined);
+  privateGetMock.mockReset().mockImplementation(async () => privateSnap);
   userSnap = {
     exists: true,
     get: (field: string) =>
@@ -207,12 +228,15 @@ describe("generateCheckInToken", () => {
     // Real generateCheckInTokenString(): 16 chars from the QR-friendly
     // alphabet (~96 bits — see src/lib/check-in.ts).
     expect(token).toMatch(/^[A-Za-z0-9]{16}$/);
+    // The persisted token IS the returned one — the admin page renders
+    // the QR from the return value without a refetch. It is stored in the
+    // protected private doc, and any legacy copy on the event is cleared.
+    const [stored] = privateSetMock.mock.calls[0] as [Record<string, unknown>];
+    expect(stored.token).toBe(token);
     const [patch] = eventUpdateMock.mock.calls[0] as [
       Record<string, unknown>,
     ];
-    // The persisted token IS the returned one — the admin page renders
-    // the QR from the return value without a refetch.
-    expect(patch.checkInToken).toBe(token);
+    expect(patch.checkInToken).toBe("__delete__");
     expect(revalidatePathMock).toHaveBeenCalledWith(
       "/admin/events/e1/checkin",
     );
@@ -235,6 +259,18 @@ describe("selfCheckIn — token + window validation", () => {
     );
     expect(txSetMock).not.toHaveBeenCalled();
     expect(txUpdateMock).not.toHaveBeenCalled();
+  });
+
+  it("validates against the protected token, not the legacy event field", async () => {
+    privateSnap = {
+      exists: true,
+      get: (field: string) => (field === "token" ? "private-token" : undefined),
+    };
+    await expect(selfCheckIn("e1", "valid-token")).rejects.toThrow(
+      "INVALID_TOKEN",
+    );
+    expect(txGetKinds()).toContain("checkInPrivate");
+    await expect(selfCheckIn("e1", "private-token")).resolves.toBeTruthy();
   });
 
   it("rejects when no token was ever generated for the event", async () => {

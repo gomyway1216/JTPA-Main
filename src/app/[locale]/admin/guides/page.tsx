@@ -3,9 +3,14 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import { LoadErrorBanner } from "@/app/[locale]/admin/_components/LoadErrorBanner";
 import { GuideReviewCard } from "@/app/[locale]/admin/guides/_components/GuideReviewCard";
+import { getSessionUser } from "@/lib/auth/session";
 import { listGuides, listGuidesByStatus } from "@/lib/data/guides";
 import { safeLoad } from "@/lib/data/safe-load";
 import { getLocalizedGuideContent } from "@/lib/localized-content";
+import {
+  redirectToLocalizedPath,
+  redirectToLoginPath,
+} from "@/lib/i18n/redirects";
 import { formatDateTime } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +24,9 @@ export const dynamic = "force-dynamic";
 // /admin/posts. A banner flags the partial failure so an empty section
 // isn't mistaken for "nothing here".
 export default async function AdminGuidesPage() {
+  const user = await getSessionUser();
+  if (!user) return redirectToLoginPath("/admin/guides");
+  if (!user.isAdmin && !user.isEditor) return redirectToLocalizedPath("/");
   const [locale, t, common] = await Promise.all([
     getLocale(),
     getTranslations("Admin.guides"),
